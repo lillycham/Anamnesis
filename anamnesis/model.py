@@ -100,7 +100,8 @@ class AnamnesisModel(nn.Module):
         return output
 
     def _next_latent_embed(self, h_last: torch.Tensor) -> torch.Tensor:
-        return self.latent_proj(self.latent_norm(h_last)).unsqueeze(1)
+        h_in = h_last.to(self.latent_norm.weight.dtype)
+        return self.latent_proj(self.latent_norm(h_in)).to(h_last.dtype).unsqueeze(1)
 
     def forward_and_loss(
         self,

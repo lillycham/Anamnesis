@@ -82,9 +82,10 @@ class FastWeightMemory(nn.Module):
 
     def read(self, state: FastWeightState, h: torch.Tensor) -> torch.Tensor:
         """Query M_{phi_t} from hidden state h (B, ..., d_model) and return gated residual."""
-        q = F.normalize(self.proj_q(h), dim=-1)
+        h_in = h.to(self.proj_q.weight.dtype)
+        q = F.normalize(self.proj_q(h_in), dim=-1)
         mem_out = q + self._mlp_forward(state, q)
-        return self.gate * self.proj_out(self.out_norm(mem_out))
+        return (self.gate * self.proj_out(self.out_norm(mem_out))).to(h.dtype)
 
     def inner_step(
         self,
@@ -96,6 +97,9 @@ class FastWeightMemory(nn.Module):
     ) -> tuple[FastWeightState, torch.Tensor]:
         """Perform one test-time gradient step phi_{t+1} = phi_t - eta * grad_{phi_t} L_t."""
         batch_size = h_curr.shape[0]
+        mem_dtype = self.proj_in.weight.dtype
+        h_curr_in = h_curr.to(mem_dtype)
+        h_next_in = h_next.to(mem_dtype) if h_next is not None else None
         with torch.enable_grad():
             if not state.w1.requires_grad:
                 state = FastWeightState(
@@ -105,16 +109,16 @@ class FastWeightMemory(nn.Module):
                     b2=state.b2.detach().requires_grad_(True),
                 )
             if self.inner_loss_mode == "predictive":
-                if h_next is None:
+                if h_next_in is None:
                     raise ValueError("predictive inner_loss_mode requires h_next")
-                z_curr = F.normalize(self.proj_in(h_curr), dim=-1)
+                z_curr = F.normalize(self.proj_in(h_curr_in), dim=-1)
                 # Stop-gradient on target z_{t+1} prevents trivial constant-state collapse.
-                z_next = F.normalize(self.proj_in(h_next), dim=-1).detach()
+                z_next = F.normalize(self.proj_in(h_next_in), dim=-1).detach()
                 pred = z_curr + self._mlp_forward(state, z_curr)
                 per_item_loss = (pred - z_next).pow(2).mean(dim=-1)
             elif self.inner_loss_mode == "associative":
-                k = F.normalize(self.proj_in(h_curr), dim=-1)
-                v = F.normalize(self.proj_val(h_curr), dim=-1)
+                k = F.normalize(self.proj_in(h_curr_in), dim=-1)
+                v = F.normalize(self.proj_val(h_curr_in), dim=-1)
                 pred = self._mlp_forward(state, k)
                 per_item_loss = (pred - v).pow(2).mean(dim=-1)
             else:
