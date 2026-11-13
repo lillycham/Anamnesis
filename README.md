@@ -19,10 +19,22 @@ nix develop -c pytest
 nix develop -c python -m anamnesis.train --smoke-test
 ```
 
-## Running on Colab
+## Running on Colab (via `google-colab-cli`)
+
+Inside `nix develop`, `colab` (`google-colab-cli`) is installed in `.venv`:
 
 ```bash
-git clone <repo-url> Anamnesis && cd Anamnesis
-pip install -e .
-python -m anamnesis.train --mode anamnesis --inner-loss predictive --steps 300
+# 1. Authenticate (opens browser OAuth flow) and check CU balance
+colab usage
+
+# 2. Start a GPU session (T4, L4, A100, etc.)
+colab new --gpu T4
+
+# 3. Upload tracked files and run (defaults to: --mode anamnesis --inner-loss predictive --steps 300)
+./scripts/run_colab.sh
+# Or pass custom args:
+# ./scripts/run_colab.sh --mode baseline --steps 300
+
+# 4. Stop the session when done so you don't burn CUs
+colab stop
 ```

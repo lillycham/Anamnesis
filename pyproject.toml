@@ -15,5 +15,8 @@ dependencies = [
     "tqdm",
 ]
 
+[project.optional-dependencies]
+colab = ["google-colab-cli"]
+
 [tool.setuptools.packages.find]
 include = ["anamnesis*"]
