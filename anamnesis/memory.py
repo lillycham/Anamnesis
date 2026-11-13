@@ -50,9 +50,8 @@ class FastWeightMemory(nn.Module):
         self.out_norm = nn.LayerNorm(d_mem)
         self.proj_out = nn.Linear(d_mem, d_model, bias=False)
 
-        # Start gate small (~0.047) so the pretrained backbone isn't shocked at step 0,
-        # while still allowing gradients into the memory organ from the first outer step.
-        self.gate_logit = nn.Parameter(torch.tensor(-3.0))
+        # Start gate at ~0.18 so the memory organ is audible to the residual stream from step 0.
+        self.gate_logit = nn.Parameter(torch.tensor(-1.5))
         self.eta_logit = nn.Parameter(torch.tensor(0.0))
 
     @property

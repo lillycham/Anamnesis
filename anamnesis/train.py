@@ -25,8 +25,11 @@ class TrainConfig:
     steps: int = 200
     batch_size: int = 8
     lr: float = 2e-4
+    organ_lr_mult: float = 5.0
+    num_vars: int = 4
     min_trace_steps: int = 3
     max_trace_steps: int = 8
+    freeze_backbone: bool = False
     eval_every: int = 50
     eval_batches: int = 8
     seed: int = 42
@@ -110,7 +113,12 @@ def build_backbone_and_tokenizer(cfg: TrainConfig, device: torch.device):
         tok.pad_token_id = tok.eos_token_id
 
     dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
-    backbone = AutoModelForCausalLM.from_pretrained(cfg.model_name, torch_dtype=dtype).to(device)
+    backbone = AutoModelForCausalLM.from_pretrained(cfg.model_name, dtype=dtype).to(device)
+    if cfg.freeze_backbone:
+        for param in backbone.parameters():
+            param.requires_grad_(False)
+        return backbone, tok
+
     lora_cfg = LoraConfig(
         r=cfg.lora_r,
         lora_alpha=cfg.lora_r * 2,
@@ -162,6 +170,11 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=200)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--lr", type=float, default=2e-4)
+    parser.add_argument("--organ-lr-mult", type=float, default=5.0)
+    parser.add_argument("--num-vars", type=int, default=4)
+    parser.add_argument("--min-steps", type=int, default=3)
+    parser.add_argument("--max-steps", type=int, default=8)
+    parser.add_argument("--freeze-backbone", action="store_true")
     parser.add_argument("--smoke-test", action="store_true")
     args = parser.parse_args()
 
@@ -176,6 +189,11 @@ def main() -> None:
         steps=10 if args.smoke_test else args.steps,
         batch_size=4 if args.smoke_test else args.batch_size,
         lr=args.lr,
+        organ_lr_mult=args.organ_lr_mult,
+        num_vars=args.num_vars,
+        min_trace_steps=args.min_steps,
+        max_trace_steps=args.max_steps,
+        freeze_backbone=args.freeze_backbone,
         eval_every=5 if args.smoke_test else 50,
         eval_batches=2 if args.smoke_test else 8,
         smoke_test=args.smoke_test,
@@ -198,9 +216,35 @@ def main() -> None:
     )
     model = AnamnesisModel(backbone, anamnesis_cfg).to(device)
 
+    organ_no_decay = []
+    organ_decay = []
+    backbone_params = []
+    for name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+        if name.startswith(("memory.", "latent_")):
+            if name.endswith(("gate_logit", "eta_logit")):
+                organ_no_decay.append(param)
+            else:
+                organ_decay.append(param)
+        else:
+            backbone_params.append(param)
+
+    param_groups = []
+    if backbone_params:
+        param_groups.append({"params": backbone_params, "lr": cfg.lr, "weight_decay": 0.01})
+    if organ_decay:
+        param_groups.append({"params": organ_decay, "lr": cfg.lr * cfg.organ_lr_mult, "weight_decay": 0.01})
+    if organ_no_decay:
+        param_groups.append({"params": organ_no_decay, "lr": cfg.lr * cfg.organ_lr_mult, "weight_decay": 0.0})
+
     trainable = [p for p in model.parameters() if p.requires_grad]
-    optimizer = torch.optim.AdamW(trainable, lr=cfg.lr, weight_decay=0.01)
-    task_cfg = StateTrackingConfig(min_steps=cfg.min_trace_steps, max_steps=cfg.max_trace_steps)
+    optimizer = torch.optim.AdamW(param_groups)
+    task_cfg = StateTrackingConfig(
+        num_vars=cfg.num_vars,
+        min_steps=cfg.min_trace_steps,
+        max_steps=cfg.max_trace_steps,
+    )
 
     model.train()
     for step in range(1, cfg.steps + 1):
