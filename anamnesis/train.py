@@ -30,6 +30,7 @@ class TrainConfig:
     min_trace_steps: int = 3
     max_trace_steps: int = 8
     freeze_backbone: bool = False
+    aux_inner_weight: float = 0.1
     eval_every: int = 50
     eval_batches: int = 8
     seed: int = 42
@@ -175,6 +176,7 @@ def main() -> None:
     parser.add_argument("--min-steps", type=int, default=3)
     parser.add_argument("--max-steps", type=int, default=8)
     parser.add_argument("--freeze-backbone", action="store_true")
+    parser.add_argument("--aux-inner-weight", type=float, default=0.1)
     parser.add_argument("--smoke-test", action="store_true")
     args = parser.parse_args()
 
@@ -194,6 +196,7 @@ def main() -> None:
         min_trace_steps=args.min_steps,
         max_trace_steps=args.max_steps,
         freeze_backbone=args.freeze_backbone,
+        aux_inner_weight=args.aux_inner_weight,
         eval_every=5 if args.smoke_test else 50,
         eval_batches=2 if args.smoke_test else 8,
         smoke_test=args.smoke_test,
@@ -213,6 +216,7 @@ def main() -> None:
         d_mem=cfg.d_mem,
         d_hidden=cfg.d_hidden,
         inner_loss_mode=cfg.inner_loss_mode,  # type: ignore[arg-type]
+        aux_inner_weight=cfg.aux_inner_weight,
     )
     model = AnamnesisModel(backbone, anamnesis_cfg).to(device)
 
@@ -223,7 +227,7 @@ def main() -> None:
         if not param.requires_grad:
             continue
         if name.startswith(("memory.", "latent_")):
-            if name.endswith(("gate_logit", "eta_logit")):
+            if name.endswith(("gate_logit", "eta_logit", "alpha_logit")):
                 organ_no_decay.append(param)
             else:
                 organ_decay.append(param)

@@ -26,6 +26,7 @@ class AnamnesisConfig:
     d_hidden: int = 256
     inner_loss_mode: InnerLossMode = "predictive"
     max_eta: float = 0.5
+    aux_inner_weight: float = 0.1
 
 
 def _find_decoder_layers(backbone: nn.Module) -> nn.ModuleList:
@@ -283,8 +284,12 @@ class AnamnesisModel(nn.Module):
         if self.memory is not None:
             metrics["gate"] = float(self.memory.gate.detach().item())
             metrics["eta"] = float(self.memory.eta.detach().item())
+            metrics["alpha"] = float(self.memory.alpha.detach().item())
             if inner_losses:
-                metrics["inner_loss"] = float(torch.stack(inner_losses).mean().item())
+                mean_inner = torch.stack(inner_losses).mean()
+                metrics["inner_loss"] = float(mean_inner.detach().item())
+                if self.cfg.aux_inner_weight > 0:
+                    loss = loss + self.cfg.aux_inner_weight * mean_inner
 
         return loss, metrics
 

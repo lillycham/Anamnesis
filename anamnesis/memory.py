@@ -53,6 +53,8 @@ class FastWeightMemory(nn.Module):
         # Start gate at ~0.18 so the memory organ is audible to the residual stream from step 0.
         self.gate_logit = nn.Parameter(torch.tensor(-1.5))
         self.eta_logit = nn.Parameter(torch.tensor(0.0))
+        # Learned forget factor alpha in (0, 1) so overwritten state can decay.
+        self.alpha_logit = nn.Parameter(torch.tensor(-3.0))
 
     @property
     def gate(self) -> torch.Tensor:
@@ -61,6 +63,10 @@ class FastWeightMemory(nn.Module):
     @property
     def eta(self) -> torch.Tensor:
         return self.max_eta * torch.sigmoid(self.eta_logit)
+
+    @property
+    def alpha(self) -> torch.Tensor:
+        return torch.sigmoid(self.alpha_logit)
 
     def init_state(self, batch_size: int) -> FastWeightState:
         """Broadcast learned phi_0 across the batch so each example adapts independently."""
@@ -144,10 +150,11 @@ class FastWeightMemory(nn.Module):
                 retain_graph=create_graph,
             )
             eta = self.eta
+            decay = 1.0 - self.alpha
             next_state = FastWeightState(
-                w1=state.w1 - eta * grads[0],
-                b1=state.b1 - eta * grads[1],
-                w2=state.w2 - eta * grads[2],
-                b2=state.b2 - eta * grads[3],
+                w1=decay * state.w1 - eta * grads[0],
+                b1=decay * state.b1 - eta * grads[1],
+                w2=decay * state.w2 - eta * grads[2],
+                b2=decay * state.b2 - eta * grads[3],
             )
-        return next_state, (inner_loss.detach() / batch_size)
+        return next_state, (inner_loss / batch_size)
