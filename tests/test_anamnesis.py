@@ -77,18 +77,19 @@ def test_all_ablation_modes_forward_backward() -> None:
     a_ids = torch.randint(2, 100, (2, 3))
     a_mask = torch.ones_like(a_ids)
 
-    for mode, inner_mode in [
-        ("baseline", "predictive"),
-        ("recurrent", "predictive"),
-        ("anamnesis", "predictive"),
-        ("anamnesis", "associative"),
+    for mode, inner_mode, latent_steps in [
+        ("baseline", "predictive", 2),
+        ("recurrent", "predictive", 2),
+        ("anamnesis", "predictive", 2),
+        ("anamnesis", "associative", 2),
+        ("anamnesis", "associative", 0),
     ]:
         backbone = _tiny_qwen3()
         model = AnamnesisModel(
             backbone,
             AnamnesisConfig(
                 mode=mode,  # type: ignore[arg-type]
-                latent_steps=2,
+                latent_steps=latent_steps,
                 chunk_size=4,
                 d_mem=8,
                 d_hidden=16,

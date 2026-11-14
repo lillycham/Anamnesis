@@ -98,7 +98,12 @@ class FastWeightMemory(nn.Module):
         batch_size = h_curr.shape[0]
         mem_dtype = self.proj_in.weight.dtype
         h_curr_in = h_curr.to(mem_dtype)
+        if h_curr_in.dim() == 2:
+            h_curr_in = h_curr_in.unsqueeze(1)
         h_next_in = h_next.to(mem_dtype) if h_next is not None else None
+        if h_next_in is not None and h_next_in.dim() == 2:
+            h_next_in = h_next_in.unsqueeze(1)
+
         with torch.enable_grad():
             if not state.w1.requires_grad:
                 state = FastWeightState(
@@ -114,17 +119,20 @@ class FastWeightMemory(nn.Module):
                 # Stop-gradient on target z_{t+1} prevents trivial constant-state collapse.
                 z_next = F.normalize(self.proj_in(h_next_in), dim=-1).detach()
                 pred = z_curr + self._mlp_forward(state, z_curr)
-                per_item_loss = (pred - z_next).pow(2).mean(dim=-1)
+                per_tok_loss = (pred - z_next).pow(2).mean(dim=-1)
             elif self.inner_loss_mode == "associative":
                 k = F.normalize(self.proj_in(h_curr_in), dim=-1)
                 v = F.normalize(self.proj_val(h_curr_in), dim=-1)
                 pred = self._mlp_forward(state, k)
-                per_item_loss = (pred - v).pow(2).mean(dim=-1)
+                per_tok_loss = (pred - v).pow(2).mean(dim=-1)
             else:
                 raise ValueError(f"Unknown inner_loss_mode: {self.inner_loss_mode}")
 
             if mask is not None:
-                per_item_loss = per_item_loss * mask.to(per_item_loss.dtype)
+                m = (mask.unsqueeze(1) if mask.dim() == 1 else mask).to(per_tok_loss.dtype)
+                per_item_loss = (per_tok_loss * m).sum(dim=-1) / m.sum(dim=-1).clamp(min=1.0)
+            else:
+                per_item_loss = per_tok_loss.mean(dim=-1)
             # Sum across batch so per-example inner gradient magnitude is batch-size invariant.
             inner_loss = per_item_loss.sum()
 

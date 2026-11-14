@@ -80,6 +80,7 @@ class AnamnesisModel(nn.Module):
 
         self._active_state: FastWeightState | None = None
         self._captured_mid_h: torch.Tensor | None = None
+        self._captured_mid_seq: torch.Tensor | None = None
         self._hook_handle = layers[self.graft_layer].register_forward_hook(self._graft_hook)
 
     def _graft_hook(
@@ -90,6 +91,7 @@ class AnamnesisModel(nn.Module):
     ) -> Any:
         is_tuple = isinstance(output, tuple)
         hidden = output[0] if is_tuple else output
+        self._captured_mid_seq = hidden
         self._captured_mid_h = hidden[:, -1, :]
 
         if self.memory is not None and self._active_state is not None:
@@ -179,18 +181,25 @@ class AnamnesisModel(nn.Module):
             last_logits = chunk_out.logits[:, -1:, :]
 
             h_mid_curr = self._captured_mid_h
+            h_mid_seq = self._captured_mid_seq
+            chunk_mask = prompt_mask[:, start:end]
             valid = prompt_mask[:, end - 1]
-            if self.memory is not None and valid.any():
-                if self.cfg.inner_loss_mode == "predictive":
-                    update_mask = valid * prev_valid if prev_valid is not None else None
-                else:
-                    update_mask = valid
-                if update_mask is not None and update_mask.any():
+            if self.memory is not None and chunk_mask.any():
+                if self.cfg.inner_loss_mode == "associative":
+                    # Write across all valid tokens in the chunk in parallel.
                     state, iloss = self._maybe_update_memory(
-                        state, h_mid_prev, h_mid_curr, create_graph=create_graph, mask=update_mask
+                        state, None, h_mid_seq, create_graph=create_graph, mask=chunk_mask
                     )
                     if iloss is not None:
                         inner_losses.append(iloss)
+                else:
+                    update_mask = valid * prev_valid if prev_valid is not None else None
+                    if update_mask is not None and update_mask.any():
+                        state, iloss = self._maybe_update_memory(
+                            state, h_mid_prev, h_mid_curr, create_graph=create_graph, mask=update_mask
+                        )
+                        if iloss is not None:
+                            inner_losses.append(iloss)
                 h_mid_prev = h_mid_curr
                 prev_valid = valid
 
