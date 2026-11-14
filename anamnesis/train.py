@@ -31,6 +31,7 @@ class TrainConfig:
     max_trace_steps: int = 8
     freeze_backbone: bool = False
     aux_inner_weight: float = 0.1
+    max_eta: float = 0.5
     eval_every: int = 50
     eval_batches: int = 8
     seed: int = 42
@@ -177,6 +178,7 @@ def main() -> None:
     parser.add_argument("--max-steps", type=int, default=8)
     parser.add_argument("--freeze-backbone", action="store_true")
     parser.add_argument("--aux-inner-weight", type=float, default=0.1)
+    parser.add_argument("--max-eta", type=float, default=0.5)
     parser.add_argument("--smoke-test", action="store_true")
     args = parser.parse_args()
 
@@ -197,6 +199,7 @@ def main() -> None:
         max_trace_steps=args.max_steps,
         freeze_backbone=args.freeze_backbone,
         aux_inner_weight=args.aux_inner_weight,
+        max_eta=args.max_eta,
         eval_every=5 if args.smoke_test else 50,
         eval_batches=2 if args.smoke_test else 8,
         smoke_test=args.smoke_test,
@@ -216,6 +219,7 @@ def main() -> None:
         d_mem=cfg.d_mem,
         d_hidden=cfg.d_hidden,
         inner_loss_mode=cfg.inner_loss_mode,  # type: ignore[arg-type]
+        max_eta=cfg.max_eta,
         aux_inner_weight=cfg.aux_inner_weight,
     )
     model = AnamnesisModel(backbone, anamnesis_cfg).to(device)
